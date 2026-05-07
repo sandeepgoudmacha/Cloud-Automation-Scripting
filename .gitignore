@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.env
+
+# AWS & Security
+*.pem
+config.yaml
+!config.example.yaml
+
+# Logs
+*.log
+logs/
+
+# System
+.DS_Store
+Thumbs.db

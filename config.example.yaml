@@ -1,0 +1,92 @@
+# ==========================================
+# Cloud Automation Toolkit - Configuration
+# ==========================================
+# Copy this file to 'config.yaml' and update with your own settings.
+
+# ── AWS Connection Settings ────────────────
+aws:
+  region: ap-south-1                # Your preferred AWS region
+  profile: ""                       # Optional: AWS CLI profile name (leave empty for default)
+
+# ── Notification Settings ──────────────────
+# The toolkit sends alerts via AWS SNS for any failures or important actions.
+notifications:
+  enabled: true
+  sns_topic_arn: "arn:aws:sns:REGION:ACCOUNT_ID:TOPIC_NAME"
+  sender_name: "Cloud Automation Bot"
+
+# ── Logging Settings ───────────────────────
+logging:
+  level: INFO                       # DEBUG, INFO, WARNING, ERROR
+  file: logs/cloud_automation.log
+  max_bytes: 1048576                # 1MB per log file
+  backup_count: 5                   # Keep last 5 log files
+
+# ── Resource Defaults ──────────────────────
+# These values are used if you don't specify them in the command line.
+defaults:
+  # EC2 Defaults
+  ec2_instance_type: t3.micro
+  ec2_ami: "ami-034a8236c75419857"   # Example: Ubuntu 22.04 LTS
+  ec2_key_name: "my-key-pair"
+  ec2_security_group_ids: []        # List of strings: ["sg-123", "sg-456"]
+  ec2_subnet_id: ""
+  
+  # S3 Defaults
+  s3_bucket_acl: private
+
+# ── Automation Schedules ───────────────────
+# You can use standard Cron syntax OR our "friendly" format.
+# 
+# FORMATS:
+# - Cron: "min hour day month dow" (e.g., "0 8 * * 1" is Monday 8 AM)
+# - Friendly: "every Xs", "every Xm", "every Xh"
+#
+# FLAGS:
+# - once: true  -> Task runs once and then automatically disables itself.
+# - enabled: false -> Task is skipped during installation.
+schedules:
+  # --- EC2 Examples ---
+  - name: "MorningStart"
+    schedule: "0 8 * * *"           # 8:00 AM Daily
+    command: "ec2 start --all"
+    enabled: false
+
+  - name: "EveningStop"
+    schedule: "0 18 * * *"          # 6:00 PM Daily
+    command: "ec2 stop --all"
+    enabled: false
+
+  - name: "HealthCheck"
+    schedule: "every 10s"           # Requires 'python scripts/aws_automation.py --run-high-freq'
+    command: "ec2 list"
+    enabled: false
+
+  # --- S3 Examples ---
+  - name: "DailyBucketAudit"
+    schedule: "0 9 * * *"           # 9:00 AM Daily
+    command: "s3 list-buckets"
+    enabled: false
+
+  - name: "LogBackup"
+    schedule: "0 1 * * *"           # 1:00 AM Daily
+    command: "s3 upload --bucket backups --file logs/daily.log --key daily.log"
+    enabled: false
+
+  # --- One-Time Task Example ---
+  - name: "TempEnvironmentCleanup"
+    schedule: "0 21 * * *"          # 9:00 PM
+    command: "ec2 terminate --instance-id i-0edcfa995e8dd453c"
+    once: true                      # Will disable itself after running once!
+    enabled: false
+
+  # --- IAM & Lambda Examples ---
+  - name: "MonthlyUserReview"
+    schedule: "0 8 1 * *"           # 1st of every month
+    command: "iam list-users"
+    enabled: false
+
+  - name: "WeeklyLambdaList"
+    schedule: "0 10 * * 5"          # Every Friday at 10 AM
+    command: "lambda list"
+    enabled: false
