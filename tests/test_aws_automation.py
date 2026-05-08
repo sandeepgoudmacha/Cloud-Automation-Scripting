@@ -91,11 +91,11 @@ class TestNotification(unittest.TestCase):
 # AWSAutomationTool tests (mocked boto3 clients)
 # ---------------------------------------------------------------------------
 class TestAWSAutomationTool(unittest.TestCase):
-    @patch("scripts.aws_automation.boto3")
+    @patch("boto3.Session")
     @patch("scripts.utils.notification.boto3")
-    def setUp(self, mock_notif_boto, mock_boto):
+    def setUp(self, mock_notif_boto, mock_boto_session_cls):
         self.mock_session = MagicMock()
-        mock_boto.Session.return_value = self.mock_session
+        mock_boto_session_cls.return_value = self.mock_session
 
         self.mock_ec2 = MagicMock()
         self.mock_s3 = MagicMock()
