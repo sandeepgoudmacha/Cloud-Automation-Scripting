@@ -13,6 +13,13 @@ class AWSConfig:
 
 
 @dataclass
+class AIConfig:
+    groq_api_key: str = ""
+    model: str = "llama-3.1-8b-instant"
+
+
+
+@dataclass
 class NotificationConfig:
     enabled: bool = True
     sns_topic_arn: str = ""
@@ -52,6 +59,7 @@ class AppConfig:
     notifications: NotificationConfig = field(default_factory=NotificationConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     defaults: DefaultsConfig = field(default_factory=DefaultsConfig)
+    ai: AIConfig = field(default_factory=AIConfig)
     schedules: List[ScheduleEntry] = field(default_factory=list)
 
     @classmethod
@@ -61,6 +69,7 @@ class AppConfig:
             notifications=NotificationConfig(**data.get("notifications", {})),
             defaults=DefaultsConfig(**data.get("defaults", {})),
             logging=LoggingConfig(**data.get("logging", {})),
+            ai=AIConfig(**data.get("ai", {})),
             schedules=[ScheduleEntry(**s) for s in data.get("schedules", [])]
         )
         # Normalize empty profile

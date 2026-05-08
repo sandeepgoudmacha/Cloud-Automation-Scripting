@@ -35,6 +35,12 @@ defaults:
   # S3 Defaults
   s3_bucket_acl: private
 
+# ── AI Configuration ─────────────────────────
+# Settings for Natural Language CLI
+ai:
+  groq_api_key: ""
+  model: "llama-3.1-8b-instant"
+
 # ── Automation Schedules ───────────────────
 # You can use standard Cron syntax OR our "friendly" format.
 # 

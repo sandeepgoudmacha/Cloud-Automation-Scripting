@@ -12,9 +12,26 @@ param(
     [string]$PythonPath  = "python"
 )
 
+if ($PythonPath -eq "python") {
+    $allPythons = Get-Command python -All -ErrorAction SilentlyContinue
+    foreach ($py in $allPythons) {
+        try {
+            $testRun = & $py.Source --version 2>&1
+            if ($testRun -match "Python") {
+                $PythonPath = $py.Source
+                Write-Host "[DEBUG] Found working python: $PythonPath"
+                break
+            }
+        } catch {
+            Write-Host "[DEBUG] Skipping broken python: $($py.Source)" -ForegroundColor DarkGray
+        }
+    }
+}
+
 $ConfigPath = Join-Path $ProjectRoot "config.yaml"
 $Script     = Join-Path $ProjectRoot "scripts\aws_automation.py"
 $TaskPrefix = "CloudAutomation"
+
 
 if ($Action -eq "install") {
     Write-Host "[DEBUG] Fetching tasks from config..."
@@ -46,11 +63,11 @@ if ($Action -eq "install") {
 
         $extraArgs = ""
         if ($onceFlag -eq 1) {
-            $extraArgs = " --task-name `"$name`""
+            $extraArgs = "--task-name `"$name`" "
         }
 
-        $fullArgs = "`"$Script`" --config `"$ConfigPath`" -y $cmdArgs$extraArgs"
-        $act = New-ScheduledTaskAction -Execute $PythonPath -Argument $fullArgs
+        $fullArgs = "`"$Script`" --config `"$ConfigPath`" $extraArgs-y $cmdArgs"
+        $act = New-ScheduledTaskAction -Execute $PythonPath -Argument $fullArgs -WorkingDirectory $ProjectRoot
         $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -RunLevel Limited
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 
@@ -87,10 +104,10 @@ if ($Action -eq "install") {
         
         try {
             Register-ScheduledTask -TaskName "${TaskPrefix}_${name}" -Action $act -Trigger $trigger `
-                -Principal $principal -Settings $settings -Description "Cloud Automation Task: $name" -Force | Out-Null
+                -Principal $principal -Settings $settings -Description "Cloud Automation Task: $name" -Force -ErrorAction Stop | Out-Null
             Write-Host "    Successfully registered."
         } catch {
-            Write-Host "[!] Failed to create task ${name}: $_" -ForegroundColor Red
+            Write-Host "[!] Failed to create task ${name}: $($_.Exception.Message)" -ForegroundColor Red
         }
     }
 }
@@ -106,14 +123,25 @@ elseif ($Action -eq "remove") {
         }
     } else {
         # Remove all CloudAutomation tasks
-        Get-ScheduledTask | Where-Object { $_.TaskName -like "${TaskPrefix}*" } | ForEach-Object {
-            Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false
-            Write-Host "[-] Removed task: $($_.TaskName)"
+        $tasksToRemove = Get-ScheduledTask | Where-Object { $_.TaskName -like "${TaskPrefix}*" }
+        if ($tasksToRemove) {
+            $tasksToRemove | ForEach-Object {
+                Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false
+                Write-Host "[-] Removed task: $($_.TaskName)"
+            }
+        } else {
+            Write-Host "No tasks found to remove." -ForegroundColor Yellow
         }
     }
 }
 elseif ($Action -eq "list") {
-    Get-ScheduledTask | Where-Object { $_.TaskName -like "${TaskPrefix}*" } |
-        Select-Object @{N="TaskName"; E={$_.TaskName.Replace("${TaskPrefix}_", "")}}, State, @{N="Interval"; E={$_.Triggers[0].Repetition.Interval}} |
-        Format-Table -AutoSize
+    $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -like "${TaskPrefix}*" }
+    if ($tasks) {
+        $tasks | Select-Object @{N="TaskName"; E={$_.TaskName.Replace("${TaskPrefix}_", "")}}, State, @{N="Interval"; E={$_.Triggers[0].Repetition.Interval}} |
+            Format-Table -AutoSize
+    } else {
+        Write-Host "No scheduled tasks found with prefix '${TaskPrefix}'." -ForegroundColor Yellow
+    }
 }
+
+

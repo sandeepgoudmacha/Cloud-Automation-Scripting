@@ -168,6 +168,38 @@ class AWSAutomationTool:
         except Exception as e:
             self.logger.error("Failed to disable task '%s': %s", task_name, e)
 
+    def schedule_add(self, name: str, schedule: str, command: str, once: bool) -> OperationResult:
+        """Appends a new schedule to the config file and triggers OS registration."""
+        try:
+            # Append safely to preserve comments
+            with open(self.config_path, "a", encoding="utf-8") as f:
+                f.write(f"\n  - name: \"{name}\"\n")
+                f.write(f"    schedule: \"{schedule}\"\n")
+                f.write(f"    command: \"{command}\"\n")
+                if once:
+                    f.write("    once: true\n")
+                f.write("    enabled: true\n")
+            
+            self.logger.info("Schedule | add | Added task %s to config", name)
+            
+            # Auto trigger OS registration
+            import platform
+            import subprocess
+            if platform.system() == "Windows":
+                ps_script = os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts", "setup_scheduled_task.ps1")
+                self.logger.info("Schedule | add | Registering with Windows Task Scheduler...")
+                # Note: -Wait is not easily possible with Run as limited without showing window.
+                # Just call it and let it register
+                subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", ps_script, "-Action", "install"])
+            else:
+                sh_script = os.path.join(os.path.dirname(os.path.dirname(__file__)), "scripts", "setup_cron.sh")
+                self.logger.info("Schedule | add | Registering with Linux/macOS Cron...")
+                subprocess.run(["bash", sh_script, "--install"])
+                
+            return OperationResult("Schedule", "add", name, f"Task '{name}' added and registered successfully.", True)
+        except Exception as e:
+            return OperationResult("Schedule", "add", name, f"Failed to add schedule: {e}", False)
+
     def _log_and_notify(self, result: OperationResult) -> OperationResult:
         level = self.logger.info if result.success else self.logger.error
         level("%s | %s | %s", result.service, result.action, result.message)
@@ -591,6 +623,111 @@ class AWSAutomationTool:
         except (ClientError, BotoCoreError) as exc:
             return self._log_and_notify(OperationResult("IAM", "list-roles", "all", f"Failed to list IAM roles: {exc}", False))
 
+    # ── AI Operations ───────────────────────────────────────────────
+
+    def process_ai_command(self, prompt: str, skip_confirm: bool) -> OperationResult:
+        import urllib.request
+        import json
+        import shlex
+        import subprocess
+
+        api_key = os.environ.get("GROQ_API_KEY") or self.config.ai.groq_api_key
+        if not api_key:
+            return OperationResult("AI", "parse", "prompt", "GROQ_API_KEY is not set in environment or config.yaml", False)
+        
+        model = os.environ.get("GROQ_MODEL") or self.config.ai.model or "llama-3.1-8b-instant"
+
+        system_prompt = '''You are an AI assistant for a Cloud Automation CLI toolkit.
+The user will provide a natural language request to manage AWS.
+Your goal is to translate this request into a JSON array of string arguments that can be passed to our CLI.
+
+The CLI supports the following structure:
+ec2 create [--ami AMI] [--instance-type TYPE] [--key-name KEY] [--name NAME] [--count N]
+ec2 start/stop/reboot/terminate [--instance-id ID | --all]
+ec2 describe --instance-id ID
+ec2 list
+s3 create-bucket --bucket NAME
+s3 upload --bucket NAME --file PATH
+s3 download --bucket NAME --key KEY --dest PATH
+s3 delete-bucket [--bucket NAME | --all] [--force]
+s3 list-buckets
+s3 list-objects --bucket NAME
+lambda create/update-code/update-config/invoke/delete/list
+iam create-user/delete-user/attach-policy/detach-policy/create-role/list-users/list-roles
+schedule add [--name NAME] [--schedule SCHEDULE] [--command "CLI_COMMAND"] [--once]
+
+Rules for Scheduling:
+If the user asks to schedule something, use 'schedule add'. 
+Translate their natural language time to a valid schedule (Cron syntax like "0 17 * * *" for 5pm, or friendly syntax like "every 10s"). 
+The --command argument MUST contain the internal CLI command (e.g., "ec2 list"). 
+Include --once if they specify it should only happen once.
+
+Rules:
+1. ONLY return a JSON array of strings. Do NOT output markdown formatting like ```json ... ```.
+2. The array should represent the exact arguments you would pass after 'aws_automation.py'.
+3. Example output: ["ec2", "create", "--name", "Testing", "--count", "2", "--instance-type", "t3.micro"]
+'''
+
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt}
+            ],
+            "temperature": 0.0
+        }
+
+        self.logger.info("AI | parse | Sending prompt to Groq: %s", prompt)
+        
+        req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "CloudAutomationCLI/1.0"
+            }
+        )
+
+        try:
+            with urllib.request.urlopen(req) as response:
+                resp_data = json.loads(response.read().decode("utf-8"))
+                content = resp_data["choices"][0]["message"]["content"].strip()
+                
+                # Strip markdown code blocks if the model ignored the instructions
+                if content.startswith("```json"):
+                    content = content[7:]
+                if content.startswith("```"):
+                    content = content[3:]
+                if content.endswith("```"):
+                    content = content[:-3]
+                
+                parsed_args = json.loads(content.strip())
+                if not isinstance(parsed_args, list):
+                    raise ValueError("Output is not a JSON array")
+        except Exception as e:
+            return OperationResult("AI", "parse", "prompt", f"Failed to get or parse AI response: {e}\nResponse was: {content if 'content' in locals() else 'None'}", False)
+
+        cmd_str = " ".join(shlex.quote(a) for a in parsed_args)
+        print(f"\n[AI] Suggests Command: python aws_automation.py {cmd_str}\n")
+        
+        if not skip_confirm:
+            answer = input("Execute this command? [y/N]: ").strip().lower()
+            if answer not in ("y", "yes"):
+                return OperationResult("AI", "execute", "command", "Aborted by user.", True)
+        
+        # Add the config flag so it uses the same config
+        # and execute it within the same python environment
+        cmd_args = [sys.executable, os.path.abspath(__file__), "--config", self.config_path]
+        if skip_confirm:
+            cmd_args.append("-y")
+        cmd_args.extend(parsed_args)
+        
+        print("Executing...\n")
+        subprocess.call(cmd_args)
+        
+        return OperationResult("AI", "execute", "command", "AI command execution completed.", True)
+
     # ── List Operations ─────────────────────────────────────────────
 
     def ec2_list(self) -> OperationResult:
@@ -671,6 +808,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-high-freq", action="store_true", help="Run a background loop for sub-minute tasks")
 
     subparsers = parser.add_subparsers(dest="service")
+    
+    # AI Parser
+    ai_parser = subparsers.add_parser("ai", help="Natural Language CLI using Groq")
+    ai_parser.add_argument("prompt", help="The natural language command you want to run")
+
     # Test alert parser
     test_parser = subparsers.add_parser("test-alert")
     test_parser.add_argument("--message", default="Test alert from Cloud Automation Toolkit", help="Message to send")
@@ -789,6 +931,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     iam_sub.add_parser("list-users", help="List all IAM users")
     iam_sub.add_parser("list-roles", help="List all IAM roles")
+
+    # Schedule
+    sched = subparsers.add_parser("schedule", help="Scheduling operations")
+    sched_sub = sched.add_subparsers(dest="action", required=True)
+    
+    sched_add = sched_sub.add_parser("add", help="Add a new schedule to config and system")
+    sched_add.add_argument("--name", required=True, help="Name of the task")
+    sched_add.add_argument("--schedule", required=True, help="Cron or friendly syntax (every Xs)")
+    sched_add.add_argument("--command", required=True, help="Internal CLI command to run (e.g. 'ec2 list')")
+    sched_add.add_argument("--once", action="store_true", help="Auto-disable task after one run")
 
     return parser
 
@@ -925,7 +1077,10 @@ def main() -> int:
     tool = AWSAutomationTool(config, config_path=args.config)
 
     try:
-        if args.service == "test-alert":
+        if args.service == "ai":
+            result = tool.process_ai_command(args.prompt, skip_confirm)
+
+        elif args.service == "test-alert":
             if dry_run:
                 print("[DRY-RUN] Would send test alert via SNS")
                 return 0
@@ -1107,6 +1262,15 @@ def main() -> int:
                 result = tool.iam_create_role(args.role_name, args.assume_role_policy_file)
             else:
                 raise ValueError(f"Unsupported IAM action: {args.action}")
+
+        elif args.service == "schedule":
+            if args.action == "add":
+                if dry_run:
+                    print(f"[DRY-RUN] Would add schedule: {args.name} running '{args.command}' at '{args.schedule}'")
+                    return 0
+                result = tool.schedule_add(args.name, args.schedule, args.command, args.once)
+            else:
+                raise ValueError(f"Unsupported schedule action: {args.action}")
 
         else:
             raise ValueError(f"Unsupported service: {args.service}")
