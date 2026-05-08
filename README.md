@@ -19,6 +19,9 @@ A professional, end-to-end AWS automation toolkit built with **Python**, featuri
   - **Dynamic Scheduling**: Define all tasks and timings directly in `config.yaml` without touching script files.
   - **High-Frequency Execution**: Support for sub-minute intervals (e.g., `every 10s`).
   - **Cross-platform**: Support for Cron (Linux/macOS) and Task Scheduler (Windows).
+  - **Auto-Cleanup**: One-time scheduled tasks (`once: true`) automatically disable themselves after executing.
+- **AI-Powered Interface**:
+  - **Natural Language CLI**: Control AWS using plain English via the Groq API (e.g., `python scripts/aws_automation.py ai "Stop all EC2 instances"`).
 - **Production Quality**: Comprehensive unit tests with mocked AWS calls ensure logic correctness.
 
 ## Project Structure
@@ -80,6 +83,11 @@ python -m unittest discover -s tests -v
 python scripts/aws_automation.py ec2 list
 python scripts/aws_automation.py s3 list-buckets
 python scripts/aws_automation.py iam list-users
+```
+
+### Natural Language AI CLI
+```bash
+python scripts/aws_automation.py ai "Spin up two t3.micro EC2 instances named 'Temporary'"
 ```
 
 ### Safe Operations (Dry Run)

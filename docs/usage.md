@@ -189,7 +189,10 @@ schedules:
 
 ## 2. Windows Management (Task Scheduler)
 
-On Windows, the toolkit uses the native **Task Scheduler**. You must run these commands in a **PowerShell** terminal with **Administrator** privileges.
+On Windows, the toolkit uses the native **Task Scheduler**. 
+
+> [!IMPORTANT]
+> You must run these commands in a **PowerShell** terminal with **Administrator** privileges.
 
 | Goal | Command |
 | --- | --- |
