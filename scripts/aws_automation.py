@@ -658,7 +658,9 @@ schedule add [--name NAME] [--schedule SCHEDULE] [--command "CLI_COMMAND"] [--on
 
 Rules for Scheduling:
 If the user asks to schedule something, use 'schedule add'. 
-Translate their natural language time to a valid schedule (Cron syntax like "0 17 * * *" for 5pm, or friendly syntax like "every 10s"). 
+Translate their natural language time to a STRICT 5-FIELD standard Linux cron schedule (minute hour day month weekday).
+Examples: "0 17 * * *" for 5:00 PM, "50 15 * * *" for 3:50 PM. NEVER USE 6 FIELDS.
+Alternatively, use friendly syntax like "every 10s".
 The --command argument MUST contain the internal CLI command (e.g., "ec2 list"). 
 Include --once if they specify it should only happen once.
 
@@ -995,15 +997,15 @@ def main() -> int:
                     print(f"# TASK: {s.name}")
                     for offset in range(0, 60, seconds):
                         sleep_cmd = f"sleep {offset}; " if offset > 0 else ""
-                        cmd_suffix = f" --task-name '{s.name}'" if s.once else ""
-                        print(f"* * * * * {sleep_cmd}{python_bin} {script_path} --config {cfg_path} -y {s.command}{cmd_suffix}")
+                        cmd_prefix = f" --task-name '{s.name}'" if s.once else ""
+                        print(f"* * * * * {sleep_cmd}{python_bin} {script_path} --config {cfg_path} -y{cmd_prefix} {s.command}")
                 except ValueError:
                     print(f"# ERROR: Invalid second interval in '{s.name}'", file=sys.stderr)
             else:
                 # Standard cron format
-                cmd_suffix = f" --task-name '{s.name}'" if s.once else ""
+                cmd_prefix = f" --task-name '{s.name}'" if s.once else ""
                 print(f"# TASK: {s.name}")
-                print(f"{s.schedule} {python_bin} {script_path} --config {cfg_path} -y {s.command}{cmd_suffix}")
+                print(f"{s.schedule} {python_bin} {script_path} --config {cfg_path} -y{cmd_prefix} {s.command}")
         return 0
 
     if args.get_win_tasks:
