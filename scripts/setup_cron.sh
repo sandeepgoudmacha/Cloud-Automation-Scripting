@@ -25,9 +25,31 @@ ENTRIES=$($PYTHON_BIN "$SCRIPT" --config "$CONFIG_PATH" --get-cron)
 
 if [[ "${1:-}" == "--install" ]]; then
     echo "Installing cron entries from config..."
-    (crontab -l 2>/dev/null | grep -v "$SCRIPT" || true; echo "$ENTRIES") | crontab -
+    (crontab -l 2>/dev/null | awk '
+        /^# TASK: / { next }
+        /aws_automation\.py/ { next }
+        { print }
+    ' | grep -v "$SCRIPT" || true; echo "$ENTRIES") | crontab -
     echo "Done. Current crontab:"
     crontab -l
+    exit 0
+fi
+
+if [[ "${1:-}" == "--remove-all" ]]; then
+    echo "Removing all cloud automation tasks from crontab..."
+    NEW_CRON=$(crontab -l 2>/dev/null | awk '
+        /^# TASK: / { skip=1; next }
+        skip && /^# TASK: / { skip=0 }
+        skip && !/aws_automation\.py/ { skip=0 }
+        !skip { print }
+    ' | grep -v "$SCRIPT" || true)
+    
+    if [[ -z "$NEW_CRON" ]]; then
+        crontab -r 2>/dev/null || true
+    else
+        echo "$NEW_CRON" | crontab -
+    fi
+    echo "Done. All toolkit tasks removed."
     exit 0
 fi
 
@@ -66,4 +88,7 @@ echo "   bash $0 --install"
 echo ""
 echo "To remove a specific task:"
 echo "   bash $0 --remove TASK_NAME"
+echo ""
+echo "To remove all tasks:"
+echo "   bash $0 --remove-all"
 echo "============================================================"
