@@ -212,6 +212,7 @@ On Unix-based systems, the toolkit manages entries in your user's **crontab**.
 | **Preview Entries** | `bash scripts/setup_cron.sh` |
 | **Install / Update** | `bash scripts/setup_cron.sh --install` |
 | **Remove a Specific Task** | `bash scripts/setup_cron.sh --remove YourTaskName` |
+| **Remove All Tasks** | `bash scripts/setup_cron.sh --remove-all` |
 | **Manual Edit** | `crontab -e` (Not recommended, use the helper script instead) |
 
 ---
